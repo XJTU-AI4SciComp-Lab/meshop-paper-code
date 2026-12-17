@@ -1,0 +1,40 @@
+{
+  "code_version": "FNO3D_REACTION_DIFFUSION_V1",
+  "method": "FNO3d continuous refinement-score regression",
+  "operator": "g_D(x,y) -> score(x,y,z)",
+  "coordinate_mapping": "uniform s with physical z=s^2",
+  "training_samples": 3000,
+  "test_samples": 100,
+  "training_time_sec": 47687.65029049665,
+  "final_training_loss": 0.09846374998490015,
+  "final_training_metrics": {
+    "mae": 0.15499422390380824,
+    "rmse": 0.3136049262747575,
+    "rounded_accuracy": 0.8886838270368684,
+    "within_1": 0.9806491773630709,
+    "under_refinement_rate": 0.06818868032165074,
+    "over_refinement_rate": 0.04312749264148081
+  },
+  "test_loss": 0.10267225652933121,
+  "test_metrics": {
+    "mae": 0.15740800864815657,
+    "rmse": 0.320236979132366,
+    "rounded_accuracy": 0.8864205735093309,
+    "within_1": 0.9790236504324078,
+    "under_refinement_rate": 0.06918423304506145,
+    "over_refinement_rate": 0.04439519344560765
+  },
+  "mean_per_sample_relative_l2": 0.08805540949106216,
+  "median_per_sample_relative_l2": 0.0870419293642044,
+  "timing": {
+    "total_test_inference_time_sec": 0.6147674769163132,
+    "mean_inference_time_sec_per_sample": 0.006147674769163131,
+    "throughput_samples_per_sec": 162.6631267184174,
+    "timing_repeats": 3
+  },
+  "trainable_parameters": 485504,
+  "parameter_count_convention": "real scalar degrees of freedom",
+  "parameter_storage_mib": 1.85205078125,
+  "best_sample_matlab": 3024,
+  "worst_sample_matlab": 3035
+}
