@@ -1,4 +1,5 @@
-# MeshOp: Operator Learning for Adaptive Mesh Refinement in Parametric PDEs
+# MeshOp paper code
+[![License: BSD 3-Clause](https://img.shields.io/badge/License-BSD%203--Clause-blue.svg)](LICENSE)
 
 Official implementation of *MeshOp: Operator Learning for Adaptive Mesh Refinement in Parametric PDEs*.
 
