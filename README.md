@@ -1,119 +1,214 @@
-# Paper Code Template
+# MeshOp: Operator Learning for Adaptive Mesh Refinement in Parametric PDEs
 
-This repository provides a standard template for paper-related code developed by the XJTU AI for Scientific Computing Lab.
+Official implementation of *MeshOp: Operator Learning for Adaptive Mesh Refinement in Parametric PDEs*.
 
-It is intended for randomized neural networks, local randomized neural networks, adaptive and growing randomized neural networks, operator learning models, and structure-preserving AI methods for scientific computing.
+This project learns a neural operator that maps the functional inputs of a PDE
+instance (initial condition, forcing term, boundary data, physical parameters)
+directly to a spatial refinement-demand field. The predicted field is converted
+into a conforming hierarchical mesh through clipping, quantization, and
+newest-vertex bisection (NVB), and is used as an adaptive initial mesh for a
+conventional finite-element solve. Optional residual-based AFEM cycles can be
+continued from the operator-generated mesh when additional accuracy is needed.
 
-## Paper Information
+Four operator backbones are supported: FNO, CNO, DeepONet (including a
+multi-branch variant), and POD-DeepONet. Finite-element computations run in
+MATLAB; operator training and inference run in Python (PyTorch). Comparison
+baselines include direct neural-operator solution prediction and an adapted
+U-Net/Gmsh continuous mesh-size pipeline under `baseline/`.
 
-- Paper title:
-- Authors:
-- Journal / preprint:
-- DOI / arXiv:
-- Corresponding author:
-- Code maintainer:
-- Repository:
+## Repository structure
 
-## Method Summary
+```text
+setup.m                         MATLAB path/environment initialization
+requirements.txt                Python dependencies
+README.md                       Main documentation
+VALIDATION.md                   Validation and reproducibility checks
+LICENSE                         BSD 3-Clause License
 
-Briefly describe the method used in this paper.
+data/
+  README.md                     Data download and placement instructions
+
+baseline/
+  neural_operator_solution/    Direct PDE-solution operator baselines
+  neural_mesh_size_baseline/   U-Net mesh-size prediction + Gmsh + MATLAB FEM
+
+examples/
+  burgers_fem_single_sample/    Minimal MATLAB example for a one-sample FEM solve
+
+experiments/
+  burgers/                      Space-time Burgers experiments
+    operator/                   Python operator training/inference + configs
+    fem/                        MATLAB FEM evaluation entry points
+  reaction_diffusion_accu/      Fixed-10-refinement 3-D reaction-diffusion experiments
+    operator/                   Python operator training/inference + configs
+    fem/                        MATLAB FEM evaluation entry points
+  cd_disk/                      Steady convection-diffusion on the unit disk
+    operator/                   Python operator training/inference + configs
+    fem/                        MATLAB FEM evaluation entry points
+
+src/
+  data/                         Data loading helpers
+  fem/                          FEM implementations shared by experiments
+  inference/                    Score export and inference helpers
+  models/                       Neural-operator architectures
+  training/                     Training and experiment runner
+
+result/                         Selected FNO-3000 prediction exports
+figures/                        Generated figures (not tracked)
+logs/                           Training and experiment logs
+tools/                          Auxiliary utilities and helper scripts
+```
+
+## Requirements
+
+### MATLAB
+
+- A recent MATLAB release, used for mesh construction and all finite-element
+  solves.
+
+### Python
+
+- Python 3.12
+- PyTorch with a CUDA build (experiments in the paper used one NVIDIA RTX A6000,
+  48 GB)
+- `numpy`,`scipy`, `h5py`, `matplotlib`, `pyyaml`
 
 Example:
 
-This repository implements a randomized neural network method for solving differential equations. The hidden-layer parameters are randomly generated and fixed, while the output-layer coefficients are computed from a least-squares system.
-
-## Repository Structure
-
-```text
-.
-├── README.md
-├── LICENSE
-├── CITATION.cff
-├── requirements.txt
-├── environment.yml
-├── src/
-├── examples/
-├── experiments/
-├── data/
-├── results/
-├── figures/
-├── tests/
-└── docs/
+```bash
+python -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install numpy scipy h5py matplotlib pyyaml
+pip install torch                    # install the build matching your CUDA version
 ```
 
-## Installation
+## Reproduction pipeline
 
-Create a conda environment:
+The end-to-end pipeline is: **data download -> operator training
+(Python) -> FEM evaluation (MATLAB)**.
+
+### 0. Initialize the MATLAB environment
+
+```matlab
+cd /path/to/this/repo
+setup;            % or: setup(false) to keep the current path
+```
+
+### 1. Data
+
+The data sets are not stored in the repository because of their file sizes.
+Download `burgers_5100.mat`, `reaction_diffusion_accu_fixed10_3100.mat`, and
+`cd_disk_3100.mat` from the latest GitHub Release and place them as:
+
+```
+data/burgers/burgers_5100.mat
+data/reaction_diffusion_accu/reaction_diffusion_accu_fixed10_3100.mat
+data/cd_disk/cd_disk_3100.mat
+```
+
+See `data/README.md` for detailed instructions.
+
+The full pre-generated datasets are not included in the anonymous repository because of their file sizes and will be released publicly upon acceptance. During review, the Burgers dataset can be regenerated using the provided MATLAB data-generation code: MeshOp/experiments/burgers/data_gen
+### 2. Operator training (Python)
+
+Each operator configuration is a YAML file under
+`experiments/<problem>/operator/configs/operators/`. Train and export
+predictions with:
 
 ```bash
-conda env create -f environment.yml
-conda activate rann-paper-code
+python experiments/burgers/operator/run_operator.py \
+  --config experiments/burgers/operator/configs/operators/fno_b2000.yaml
+
+python experiments/reaction_diffusion_accu/operator/run_operator.py \
+  --config experiments/reaction_diffusion_accu/operator/configs/operators/fno_b3000.yaml
+
+python experiments/cd_disk/operator/run_operator.py \
+  --config experiments/cd_disk/operator/configs/operators/fno_b3000_area_weighted_mse.yaml
 ```
 
-Or install dependencies with pip:
+The principal CD-disk FNO uses physical polar-cell-area-weighted MSE. The RD
+targets are refinement-generation fields obtained after exactly ten
+residual-driven AFEM refinements and are truncated to the range 0--10.
 
-```bash
-pip install -r requirements.txt
+Outputs are written to
+`result/operators/<problem>/<model>/<experiment>/`:
+
+- `predictions.mat` — test-set score predictions consumed by the FEM stage
+- `resolved_config.json` — the exact configuration used
+- checkpoints and training logs generated locally (not tracked)
+
+Full training instructions and the list of all configurations are in
+`experiments/README.md`. Selected trained operator exports are included under
+`result/operators/` so the FEM stage can be reproduced without re-training —
+see `result/README.md`.
+
+### Direct-solution neural-operator baselines
+
+For comparison with MeshOp's mesh-refinement-score prediction, the repository
+also includes FNO, CNO, DeepONet, and POD-DeepONet baselines that predict the
+PDE solution directly. They cover Burgers, disk convection-diffusion, and
+three-dimensional reaction-diffusion, using 3000 samples for training and 100
+held-out samples for testing. Burgers uses source samples 1--3000 for training
+and 5001--5100 for testing, matching MeshOp's held-out Burgers test set.
+CD-disk and reaction-diffusion use source samples 1--3000 for training and
+3001--3100 for testing.
+
+The baseline uses three precomputed HDF5 reference-solution data sets from the
+same GitHub Release; they are not committed to Git. See
+`baseline/neural_operator_solution/README.md`
+for data preparation, GPU launch commands, configurations, metrics, and output
+locations.
+
+### U-Net/Gmsh continuous mesh-size baseline
+
+The Burgers comparison also includes an adapted continuous mesh-size baseline.
+A parameter-matched U-Net predicts a continuous size field, Gmsh realizes a
+periodic triangular space--time mesh in normalized coordinates, and MATLAB
+solves and evaluates the same periodic P1 Burgers problem used by MeshOp. The
+targets are derived from the same fixed-12-cycle AFEM meshes as the MeshOp
+refinement targets, and online time follows the same accounting convention as
+MeshOp.
+
+This baseline reuses `data/burgers/burgers_5100.mat` from the GitHub Release;
+generated HDF5 data, checkpoints, meshes, logs, and results are intentionally
+excluded from Git. See
+`baseline/neural_mesh_size_baseline/README.md`
+for data conversion, U-Net training, Gmsh export, MATLAB FEM evaluation,
+timing definitions, and plotting instructions.
+
+### 3. FEM evaluation (MATLAB)
+
+Edit the experiment configuration file
+`experiments/<problem>/fem/*_fem_config.m` (operator name/experiment, sample
+counts, thresholds, which baselines to run), then run the corresponding entry
+point from MATLAB:
+
+```matlab
+run_burgers_fem
+run_reaction_diffusion_accu_fem
+run_cd_disk_fem
 ```
 
-## Quick Start
+Each entry point resolves the trained `predictions.mat` and the data set
+automatically from `result/operators/...` and `data/...`, and writes:
 
-Run a minimal example:
+- `result/fem/<problem>/...` — numerical results (errors, DOFs, timings; not
+  tracked)
+- `figures/fem/<problem>/...` — mesh and convergence figures (not tracked).
 
-```bash
-python examples/run_demo.py
-```
 
-## Reproduce Results
+## Reproducibility notes
 
-Use scripts in `experiments/` to reproduce figures and tables in the paper.
-
-```bash
-python experiments/reproduce_table1.py
-python experiments/reproduce_figure1.py
-```
-
-## Folder Description
-
-- `src/`: source code for the proposed method.
-- `examples/`: simple runnable examples.
-- `experiments/`: scripts for reproducing paper figures and tables.
-- `data/`: small datasets or instructions for obtaining data.
-- `results/`: generated numerical results.
-- `figures/`: generated figures or plotting scripts.
-- `tests/`: basic tests for important modules.
-- `docs/`: additional documentation.
-
-## Data
-
-Small datasets may be included in `data/`.
-
-Large datasets should not be committed directly to this repository. Instead, provide download links, data-generation scripts, or instructions in `data/README.md`.
-
-## Results
-
-Generated results should be saved in `results/`.
-
-Large result files should not be committed unless they are necessary for reproducing the paper.
-
-## Citation
-
-If you use this code, please cite the corresponding paper:
-
-```bibtex
-@article{paper_key,
-  title   = {},
-  author  = {},
-  journal = {},
-  year    = {}
-}
-```
+- Random seeds: all neural-operator configs under
+  `experiments/*/operator/configs/operators/` use `seed: 42`.
+- The data split is deterministic (`prefix_train_tail_test`: first N samples
+  for training, final 100 samples for testing).
+- Paper experiments ran on two Intel Xeon Gold 6240 CPUs, 187 GiB RAM, and one
+  NVIDIA RTX A6000 (48 GB). Neural operators were trained on the GPU; mesh
+  construction and finite-element solves ran on the CPU in MATLAB.
+- Set `deterministic: optional` in a YAML config.
 
 ## License
 
-Please see `LICENSE`.
-
-## Contact
-
-Fei Wang  
-School of Mathematics and Statistics, Xi'an Jiaotong University.
+This project is released under the BSD 3-Clause License. See
+the `LICENSE` file.
